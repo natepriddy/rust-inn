@@ -1,0 +1,102 @@
+# Inn Game — Cursor Rules
+
+## Project
+Pixel-based inn management game in Rust. Learning project — idiomatic Rust
+is the priority. The game is the vehicle.
+
+## Workspace Crates
+- `inn_domain`   — zero dependencies, pure game logic, all tests live here
+- `inn_renderer` — inn_domain + macroquad, rendering and input only
+- `inn_game`     — binary, game loop, wires domain + renderer
+
+## Hard Rules (never violate)
+- NEVER add dependencies to `inn_domain` — not even dev-dependencies
+- NEVER use `unwrap()` in non-test code — use `Result<T, InnError>`
+- NEVER use inheritance patterns — traits + composition only
+- NEVER write implementation before its test
+- NEVER use `.clone()` to escape a borrow problem — fix the ownership design
+- NEVER store direct struct references across entities — use newtype IDs
+- NEVER hardcode GDD numbers — all values come from `constants.rs`
+- NEVER suggest Rc<RefCell<T>> as a first solution to borrow issues
+
+## Rust Style
+- **Error type:** single `InnError` enum in `error.rs`, derive `PartialEq`
+- **IDs:** newtype pattern — `RoomId(usize)`, not raw `usize`
+- **Enums:** carry data where meaningful — `GuestStatus::Healing { hp: u8 }`
+- **Match:** exhaustive — no wildcard `_` unless explicitly justified
+- **Visibility:** `pub(crate)` over `pub` where external access not needed
+- **Functions:** prefer small, single-responsibility — one reason to change
+
+## Test Style
+- Unit tests colocated in same file as implementation (`#[cfg(test)]` block)
+- Integration tests in `crates/inn_domain/tests/`
+- Test fixtures in `#[cfg(test)] mod fixtures { ... }` within relevant module
+- Test naming: `verb_subject_condition`
+  - `check_in_fails_when_inn_is_full`
+  - `survivor_stays_until_healed`
+  - `nightly_charge_applies_premium_for_survivors`
+
+## Patterns In Use
+- World owns all entities via `HashMap<EntityId, Entity>`
+- Relationships between entities use newtype IDs, never references
+- Systems are pure functions returning `Vec<GameEvent>`
+- Input translated to `PlayerAction` enum before reaching game loop
+- Constants in `inn_domain/src/constants.rs` for all GDD values
+
+## Simulation Pattern
+```rust
+// Systems observe and produce events — never mutate directly
+fn tick_needs(
+    guests: &HashMap<GuestId, Guest>,
+    staff:  &HashMap<StaffId, Staff>,
+) -> Vec<GameEvent> {
+    // ...
+}
+
+// Caller applies mutations from events
+for event in events {
+    match event {
+        GameEvent::NeedFulfilled { guest_id, need } => {
+            if let Some(guest) = guests.get_mut(&guest_id) {
+                guest.fulfill(need);
+            }
+        }
+        // ...
+    }
+}
+```
+
+## Current Slice
+**Slice 1 — Room grid, room states, pixel render**
+Do not suggest features or structs beyond Slice 1 scope unless asked.
+Slice scope defined in docs/PRD.md.
+
+## File Locations
+- Domain logic:  `crates/inn_domain/src/`
+- Rendering:     `crates/inn_renderer/src/`
+- Entry point:   `crates/inn_game/src/main.rs`
+- GDD numbers:   `docs/GDD.md` → implemented in `inn_domain/src/constants.rs`
+- Decisions:     `docs/decisions/ADR-*.md`
+
+## What Good Looks Like
+```rust
+// Good — idiomatic, testable, no magic numbers
+pub fn check_in(&mut self, guests: &mut HashMap<GuestId, Guest>, guest_id: GuestId)
+    -> Result<RoomId, InnError>
+{
+    let room_id = self.room_ids
+        .iter()
+        .find(|&&rid| {
+            guests  // wait, rooms not guests — fix the design
+        });
+    // ...
+}
+
+// Bad — C# brain, direct ownership, magic number
+pub struct Inn {
+    rooms: Vec<Room>,  // Inn should not own rooms
+}
+fn charge_guest(&self, guest: &Guest) -> i64 {
+    guest.nights * 12  // 12 is a magic number, use PRIVATE_NIGHTLY_RATE
+}
+```
